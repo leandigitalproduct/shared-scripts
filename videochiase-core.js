@@ -10,6 +10,7 @@ let hasSent90 = false;
 let checkInterval;
 let lastSentPercent = 0;
 let keyFromSheet = ""; // Biến lưu Key lấy từ Sheet
+let bankCodeFromSheet = ""; // Mã ngân hàng (MaNganHang) dùng cho tham số bank của QR Sepay
 
 // =========================================================
 // 2. HÀM KHỞI TẠO HỆ THỐNG (initSync)
@@ -44,7 +45,8 @@ async function initSync() {
                 if (cfgSheet["Key_trangvideo"]) keyFromSheet = cfgSheet["Key_trangvideo"];
 
                 // Đồng bộ ngân hàng + giá tiền từ Sheet (ghi đè giá trị mặc định trong bảng cấu hình)
-                if (cfgSheet["Tennganhang"]) get('cfg-bank-name').innerText = cfgSheet["Tennganhang"];
+                if (cfgSheet["Tennganhang"]) get('cfg-bank-name').innerText = cfgSheet["Tennganhang"]; // Tên hiển thị (VD: Ngân hàng Quân đội)
+                if (cfgSheet["MaNganHang"])  bankCodeFromSheet = cfgSheet["MaNganHang"];               // Mã bank cho QR (VD: MB / 970422)
                 if (cfgSheet["Sotaikhoan"])  get('cfg-bank-acc').innerText  = cfgSheet["Sotaikhoan"];
                 if (cfgSheet["Tenchutk"])    get('cfg-bank-user').innerText = cfgSheet["Tenchutk"];
                 if (cfgSheet["Giabovideopheu"]) get('cfg-amount').innerText = cfgSheet["Giabovideopheu"];
@@ -235,17 +237,21 @@ function generateQR() {
     const orderCode = keyForOrder + orderSuffix;
     window.currentOrderCode = orderCode;
 
-    const bank = document.getElementById('cfg-bank-name').innerText;
+    const bank = document.getElementById('cfg-bank-name').innerText;      // Tên hiển thị cho khách
     const acc = document.getElementById('cfg-bank-acc').innerText;
     const user = document.getElementById('cfg-bank-user').innerText;
     const des = orderCode;
+
+    // QR Sepay yêu cầu MÃ ngân hàng (MaNganHang) ở tham số bank, KHÔNG phải tên hiển thị (Tennganhang).
+    // Dùng mã lấy từ Sheet; nếu Sheet chưa có MaNganHang thì fallback về tên hiển thị.
+    const bankCodeForQR = String(bankCodeFromSheet || bank).replace(/\s+/g, '');
 
     document.getElementById('pay-bank').innerText = bank;
     document.getElementById('pay-acc').innerText = acc;
     document.getElementById('pay-user').innerText = user;
     document.getElementById('pay-des').innerText = des;
     document.getElementById('pay-amount-final').innerText = currentFinalAmount.toLocaleString('vi-VN') + 'đ';
-    document.getElementById('qr-code').src = `https://qr.sepay.vn/img?bank=${bank}&acc=${acc}&amount=${currentFinalAmount}&des=${des}`;
+    document.getElementById('qr-code').src = `https://qr.sepay.vn/img?bank=${encodeURIComponent(bankCodeForQR)}&acc=${encodeURIComponent(acc)}&amount=${currentFinalAmount}&des=${encodeURIComponent(des)}`;
 
     document.getElementById('customer-form').style.display = 'none';
     document.getElementById('payment-area').style.display = 'block';
@@ -265,10 +271,9 @@ async function checkPaymentStatus(orderCode) {
     const scriptURL = window.GLOBAL_SCRIPT_URL;
     if (!scriptURL) return;
     try {
-        const response = await fetch(scriptURL, {
-            method: 'POST',
-            body: new URLSearchParams({ action: 'checkStatus', orderCode: orderCode, sheetName: 'Khachhang' })
-        });
+        // Dùng GET: handler checkStatus ở doGet khớp theo MÃ ĐƠN (orderCode).
+        // (doPost lại khớp theo SĐT nên gửi orderCode qua POST luôn báo "thiếu SĐT" -> không bao giờ báo thành công.)
+        const response = await fetch(`${scriptURL}?action=checkStatus&orderCode=${encodeURIComponent(orderCode)}&sheetName=Khachhang`);
         const result = await response.json();
 
         if (result.success && result.status && result.status.toLowerCase() === "thành công") {
